@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redesign directions: multi-account mail</title>
+<style>
+  :root {
+    --field: #c4c6c8;        /* the grey field */
+    --field-deep: #b3b6b9;
+    --ink: #26282b;
+    --ink-soft: #5b5f64;
+    --warm: #e2622b;         /* the one warm spot: a reply you owe */
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #8d9094; font-family: var(--serif); color: var(--ink); }
+  .page { padding: 40px 48px 80px; max-width: 1480px; margin: 0 auto; }
+  .page > h1 { font-weight: 400; font-size: 15px; letter-spacing: .02em; color: #1c1d1f; margin: 0 0 6px; }
+  .page > p.lede { margin: 0 0 28px; color: #26282b; font-size: 15px; max-width: 70ch; }
+  h2 { font-weight: 400; font-size: 22px; margin: 48px 0 6px; color: #111; }
+  .why { margin: 0 0 18px; max-width: 78ch; font-size: 15px; line-height: 1.45; }
+
+  /* ---------- Direction A: the herd ---------- */
+  .win { width: 1280px; height: 800px; background: var(--field); position: relative; overflow: hidden;
+         border-radius: 10px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.45); }
+  .win::before { /* faint vinyl sheen across the field, never over text */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(120% 70% at 30% 0%, rgba(255,255,255,.18), transparent 60%); }
+  .chrome { position: absolute; top: 14px; left: 16px; display: flex; gap: 8px; }
+  .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #9da0a4; display: block; }
+
+  .verdict { position: absolute; top: 56px; left: 64px; font-size: 13px; color: var(--ink-soft); letter-spacing: .03em; }
+  .verdict b { font-weight: 400; color: var(--ink); font-size: 44px; display: block; letter-spacing: -.01em; line-height: 1.05; margin-top: 6px; }
+  .verdict b em { font-style: italic; color: var(--warm); }
+
+  /* the list: a narrow column of plain rows in the big field */
+  .list { position: absolute; top: 200px; left: 64px; width: 420px; }
+  .list h3 { font-weight: 400; font-size: 13px; color: var(--ink-soft); margin: 0 0 8px; letter-spacing: .04em; }
+  .row { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 11px 0 12px;
+         border-top: 1px solid rgba(38,40,43,.16); align-items: baseline; }
+  .row .who { font-size: 16px; }
+  .row .sub { grid-column: 2 / 4; font-size: 14px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row time { font-size: 13px; color: var(--ink-soft); }
+  .row .mark { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+  .row.unread .who { font-weight: 600; }
+  .row.unread .mark { background: var(--ink); }
+  .row.owed .mark { width: 12px; height: 12px; background: radial-gradient(circle at 35% 30%, #ffb38c 0 18%, var(--warm) 45%, #a83c12 100%);
+                    box-shadow: 0 2px 3px rgba(120,40,10,.4); }
+  .row.sel { background: rgba(255,255,255,.22); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 6px; border-top-color: transparent; }
+  .row .acct { font-size: 12px; color: var(--ink-soft); font-style: italic; }
+
+  /* reading: plain serif text, right half of the field */
+  .read { position: absolute; top: 200px; left: 560px; width: 600px; }
+  .read .from { font-size: 13px; color: var(--ink-soft); }
+  .read h4 { font-weight: 400; font-size: 28px; margin: 4px 0 14px; line-height: 1.15; }
+  .read p { font-size: 16px; line-height: 1.55; margin: 0 0 12px; max-width: 58ch; }
+  .read .reply { margin-top: 18px; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+  .btn { font-family: var(--serif); font-size: 15px; border: 1px solid var(--ink); background: transparent; color: var(--ink);
+         padding: 7px 16px; border-radius: 6px; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: #eef0f1; }
+  .as { color: var(--ink-soft); }
+  .as b { color: var(--ink); font-weight: 600; }
+
+  /* the street: accounts as inflatable bodies along the bottom edge; height = mail waiting on you */
+  .street { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; display: flex; align-items: flex-end;
+            gap: 26px; padding: 0 64px 22px; border-top: 1px solid rgba(38,40,43,.12);
+            background: linear-gradient(var(--field-deep), var(--field)); }
+  .acc { display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; }
+  .acc .body { width: 120px; border-radius: 999px / 60px; position: relative;
+    background:
+      radial-gradient(60% 40% at 32% 22%, rgba(255,255,255,.75), rgba(255,255,255,0) 70%),
+      radial-gradient(90% 90% at 50% 120%, rgba(0,0,0,.28), rgba(0,0,0,0) 60%),
+      linear-gradient(#dfe1e3, #a9adb1);
+    box-shadow: inset 0 -6px 10px rgba(0,0,0,.18), 0 6px 10px -4px rgba(0,0,0,.35); }
+  .acc .body::after { /* heat-welded seam */
+    content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 1px; background: rgba(0,0,0,.12); }
+  .acc .body.flat { /* deflated: nothing waiting */
+    height: 14px !important; border-radius: 6px; background: linear-gradient(#b9bcbf, #a5a9ad);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+  .acc .body.flat::after { display: none; }
+  .acc .body .n { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; color: var(--ink); }
+  .acc .body .hot { position: absolute; top: -9px; right: 8px; width: 22px; height: 22px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffc3a3 0 16%, var(--warm) 46%, #9c3610 100%);
+    box-shadow: 0 3px 4px rgba(120,40,10,.45); }
+  .acc label { font-size: 14px; }
+  .acc.sel label { border-bottom: 2px solid var(--ink); }
+  .acc small { font-size: 12px; color: var(--ink-soft); margin-top: -6px; }
+  .street .add { margin-left: auto; align-self: center; font-size: 14px; color: var(--ink-soft); }
+
+  /* phone */
+  .pair { display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; }
+  .phone { width: 360px; height: 760px; background: var(--field); border-radius: 36px; position: relative; overflow: hidden;
+           box-shadow: 0 30px 60px -20px rgba(0,0,0,.45); border: 10px solid #2a2b2d; }
+  .phone .verdict { top: 44px; left: 24px; }
+  .phone .verdict b { font-size: 30px; }
+  .phone .list { top: 150px; left: 24px; width: 292px; }
+  .phone .street { height: 118px; gap: 12px; padding: 0 16px 16px; justify-content: space-between; }
+  .phone .acc .body { width: 70px; }
+  .phone .acc label { font-size: 12px; }
+  .phone .acc .body .n { font-size: 17px; }
+  .phone .acc .body .hot { width: 16px; height: 16px; top: -6px; right: 4px; }
+
+  /* small frames for B and C */
+  .mini { width: 620px; height: 390px; border-radius: 8px; overflow: hidden; position: relative;
+          box-shadow: 0 20px 40px -18px rgba(0,0,0,.45); font-size: 13px; }
+  /* B: rooms */
+  .roomB { background: #3d4a3f; color: #e9ece6; }
+  .roomB .tabs { position: absolute; right: 0; top: 40px; display: flex; flex-direction: column; gap: 6px; }
+  .roomB .tabs div { writing-mode: vertical-rl; padding: 12px 6px; border-radius: 6px 0 0 6px; color: #f3f3f3; font-size: 12px; }
+  .roomB .who { position: absolute; left: 28px; top: 24px; font-size: 34px; }
+  .roomB .who small { display: block; font-size: 12px; opacity: .7; }
+  .roomB .rows { position: absolute; left: 28px; top: 110px; right: 80px; }
+  .roomB .rows div { border-top: 1px solid rgba(255,255,255,.18); padding: 8px 0; }
+  .roomB .compose { position: absolute; left: 28px; bottom: 20px; padding: 7px 14px; border: 1px solid #e9ece6; border-radius: 6px; }
+  /* C: the safe one */
+  .safeC { background: #fbfbfc; color: #1d1f22; display: grid; grid-template-columns: 150px 220px 1fr; font-family: -apple-system, system-ui, sans-serif; }
+  .safeC .side { background: #f0f1f3; padding: 14px 10px; }
+  .safeC .side div { padding: 5px 6px; display: flex; gap: 6px; align-items: center; }
+  .safeC .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .safeC .lst div { border-bottom: 1px solid #e6e7ea; padding: 9px 10px; border-left: 3px solid transparent; }
+  .safeC .rd { padding: 16px; color: #555; }
+  .cap { font-size: 14px; margin: 10px 0 0; max-width: 620px; line-height: 1.45; }
+  .rec { display: inline-block; font-size: 12px; letter-spacing: .06em; border: 1px solid var(--ink); padding: 2px 8px; border-radius: 4px; margin-left: 8px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Redesign directions for the fork: one person, several mail accounts</h1>
+  <p class="lede">You open the app to find out which account is waiting on you, and to be sure you reply from the right address. Each direction answers that differently. The sample mail and account names are made up.</p>
+
+  <h2>A. The herd <span class="rec">RECOMMENDED</span></h2>
+  <p class="why">The window is a quiet grey field. Your accounts sit along the bottom like inflatables parked down a street. Each one swells with the mail waiting on it and goes flat when there's nothing. Only one thing is ever warm: the oldest message you haven't answered, in any account. Account colours are gone on purpose. When the only colour on screen means "you owe a reply", you can't misread it.</p>
+
+  <div class="pair">
+    <div class="win">
+      <div class="chrome"><i></i><i></i><i></i></div>
+      <div class="verdict">ACROSS 4 ACCOUNTS
+        <b>Work owes <em>Dana</em> a reply since Thursday.</b></div>
+
+      <div class="list">
+        <h3>WORK · 9 WAITING</h3>
+        <div class="row owed sel"><span class="mark"></span><span class="who">Dana Reyes</span><time>Thu</time>
+          <span class="sub">Re: contract dates, can you confirm the 15th?</span></div>
+        <div class="row unread"><span class="mark"></span><span class="who">Payroll</span><time>10:42</time>
+          <span class="sub">Your December payslip is ready</span></div>
+        <div class="row unread"><span class="mark"></span><span class="who">M. Santos</span><time>09:15</time>
+          <span class="sub">Notes from this morning's call</span></div>
+        <div class="row"><span class="mark"></span><span class="who">IT Desk</span><time>Mon</time>
+          <span class="sub">Password expires in 5 days</span></div>
+        <div class="row"><span class="mark"></span><span class="who">Calendar</span><time>Mon</time>
+          <span class="sub">Accepted: Weekly review</span></div>
+      </div>
+
+      <div class="read">
+        <div class="from">Dana Reyes · to your Work address · Thursday 16:20</div>
+        <h4>Re: contract dates, can you confirm the 15th?</h4>
+        <p>Hi, just circling back on this. Legal needs the start date locked before they send the final copy, and the 15th is what we discussed.</p>
+        <p>If that no longer works, give me another date this week and I'll update the draft.</p>
+        <div class="reply">
+          <button class="btn primary">Reply</button>
+          <span class="as">as <b>Work</b> · gene@work.example</span>
+        </div>
+      </div>
+
+      <div class="street">
+        <div class="acc"><div class="body" style="height:46px"><span class="n">3</span></div><label>Personal</label></div>
+        <div class="acc sel"><div class="body" style="height:96px"><span class="n">9</span><span class="hot"></span></div><label>Work</label></div>
+        <div class="acc"><div class="body" style="height:62px"><span class="n">5</span></div><label>Side project</label></div>
+        <div class="acc"><div class="body flat"></div><label>Old address</label><small>nothing waiting</small></div>
+        <span class="add">+ account</span>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="verdict">ACROSS 4 ACCOUNTS
+        <b>Work owes <em>Dana</em> a reply.</b></div>
+      <div class="list">
+        <h3>WORK · 9 WAITING</h3>
+        <div class="row owed"><span class="mark"></span><span class="who">Dana Reyes</span><time>Thu</time>
+          <span class="sub">Re: contract dates, can you confirm…</span></div>
+        <div class="row unread"><span class="mark"></span><span class="who">Payroll</span><time>10:42</time>
+          <span class="sub">Your December payslip is ready</span></div>
+        <div class="row unread"><span class="mark"></span><span class="who">M. Santos</span><time>09:15</time>
+          <span class="sub">Notes from this morning's call</span></div>
+        <div class="row"><span class="mark"></span><span class="who">IT Desk</span><time>Mon</time>
+          <span class="sub">Password expires in 5 days</span></div>
+      </div>
+      <div class="street">
+        <div class="acc"><div class="body" style="height:34px"><span class="n">3</span></div><label>Personal</label></div>
+        <div class="acc sel"><div class="body" style="height:62px"><span class="n">9</span><span class="hot"></span></div><label>Work</label></div>
+        <div class="acc"><div class="body" style="height:44px"><span class="n">5</span></div><label>Side</label></div>
+        <div class="acc"><div class="body flat"></div><label>Old</label></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">When nothing is waiting anywhere, every body is flat and the field is empty apart from one small line of serif text. The headline is worked out from the data: which account owes whom, and since when. "Waiting" means unread, or read but not answered (<code>unread_count</code> and <code>has_replied</code> on threads).</p>
+
+  <h2>B. Rooms</h2>
+  <div class="pair">
+    <div class="mini roomB">
+      <div class="who"><small>YOU ARE IN</small>Personal</div>
+      <div class="rows">
+        <div>Mum · Sunday lunch at 1?</div>
+        <div>Landlord · Water shut-off Wednesday</div>
+        <div>Bank · Statement for November</div>
+      </div>
+      <div class="compose">Write as gene@personal.example</div>
+      <div class="tabs">
+        <div style="background:#7a4b2a">Work 9</div>
+        <div style="background:#34506b">Side 5</div>
+        <div style="background:#5a5a5a">Old</div>
+      </div>
+    </div>
+    <p class="cap" style="max-width:520px">You're always inside one account, and the whole window takes on that account's colour, the way rooms in a house differ. The other accounts wait as tabs on the edge. It's the strongest protection against replying from the wrong address, but you lose the view across all your accounts. It suits you better if you keep work and personal strictly apart.</p>
+  </div>
+
+  <h2>C. Unified inbox, tidied <span class="rec" style="opacity:.7">SAFE</span></h2>
+  <div class="pair">
+    <div class="mini safeC">
+      <div class="side">
+        <div><b>All inboxes</b></div>
+        <div><span class="dot" style="background:#3b82f6"></span>Personal</div>
+        <div><span class="dot" style="background:#f59e0b"></span>Work</div>
+        <div><span class="dot" style="background:#10b981"></span>Side project</div>
+        <div><span class="dot" style="background:#a1a1aa"></span>Old address</div>
+      </div>
+      <div class="lst">
+        <div style="border-left-color:#f59e0b"><b>Dana Reyes</b><br>Re: contract dates</div>
+        <div style="border-left-color:#3b82f6"><b>Mum</b><br>Sunday lunch at 1?</div>
+        <div style="border-left-color:#f59e0b">Payroll<br>December payslip</div>
+        <div style="border-left-color:#10b981">GitHub<br>New issue opened</div>
+      </div>
+      <div class="rd">Message opens here.</div>
+    </div>
+    <p class="cap" style="max-width:520px">The standard three-pane layout with a coloured stripe per account. It's close to what Flectar already ships, so it's the cheapest to build, and you'd mostly be re-skinning. I'm including it as the safe option, not a recommendation.</p>
+  </div>
+</div>
+</body>
+</html>

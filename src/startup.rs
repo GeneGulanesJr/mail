@@ -1089,7 +1089,7 @@ pub(crate) fn apply_theme(app: &AppWindow, settings: &Settings) {
     let theme = app.global::<AppTheme>();
     theme.set_preset(
         match settings.theme_preset.as_str() {
-            "teal" | "green" | "purple" | "custom" => settings.theme_preset.as_str(),
+            "teal" | "green" | "purple" | "board" | "custom" => settings.theme_preset.as_str(),
             _ => "default",
         }
         .into(),

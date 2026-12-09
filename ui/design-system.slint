@@ -183,33 +183,36 @@ export global AppTheme {
     // component never expands the persisted theme schema.
     out property <color> light-primary: preset == "default" ? #0969da
         : preset == "teal" ? #006b7a : preset == "green" ? #2f6f44
-        : preset == "purple" ? #78418a : custom-light-primary;
+        : preset == "purple" ? #78418a : preset == "board" ? #3d6b26 : custom-light-primary;
     out property <color> dark-primary: preset == "default" ? #0969da
         : preset == "teal" ? #006b7a : preset == "green" ? #2f6f44
-        : preset == "purple" ? #78418a : custom-dark-primary;
+        : preset == "purple" ? #78418a : preset == "board" ? #3d6b26 : custom-dark-primary;
     private property <color> themed-primary: dark ? dark-primary : light-primary;
     private property <color> themed-page-bg: preset == "teal" ? (dark ? #0b1519 : #edf5f7)
         : preset == "green" ? (dark ? #101711 : #f1f5ef)
         : preset == "purple" ? (dark ? #171119 : #f6f1f7)
+        // The fork's lanes board (design G2): near-black and paper.
+        : preset == "board" ? (dark ? #141414 : #ece9e1)
         : dark ? custom-dark-page-bg : custom-light-page-bg;
     // Both schemes are exposed for message appearance independent of the UI.
     out property <color> light-surface: preset == "default" ? #ffffff
         : preset == "teal" ? #fbfefe : preset == "green" ? #fcfdfb
-        : preset == "purple" ? #fdfbfe : custom-light-surface;
+        : preset == "purple" ? #fdfbfe : preset == "board" ? #f7f5f0 : custom-light-surface;
     out property <color> dark-surface: preset == "default" ? #18191a
         : preset == "teal" ? #122026 : preset == "green" ? #182019
-        : preset == "purple" ? #201722 : custom-dark-surface;
+        : preset == "purple" ? #201722 : preset == "board" ? #1b1b1b : custom-dark-surface;
     out property <color> light-text: preset == "default" ? #202120
         : preset == "teal" ? #173039 : preset == "green" ? #213026
-        : preset == "purple" ? #332537 : custom-light-text;
+        : preset == "purple" ? #332537 : preset == "board" ? #141414 : custom-light-text;
     out property <color> dark-text: preset == "default" ? #f3f3f2
         : preset == "teal" ? #e5f0f2 : preset == "green" ? #e9f0e6
-        : preset == "purple" ? #f1e8f3 : custom-dark-text;
+        : preset == "purple" ? #f1e8f3 : preset == "board" ? #ece9e1 : custom-dark-text;
     private property <color> themed-surface: dark ? dark-surface : light-surface;
     private property <color> themed-text: dark ? dark-text : light-text;
     private property <color> themed-border: preset == "teal" ? (dark ? #294047 : #c8dadd)
         : preset == "green" ? (dark ? #344039 : #ccd8c8)
         : preset == "purple" ? (dark ? #46354a : #dfd0e2)
+        : preset == "board" ? (dark ? #2a2a2a : #cfccc3)
         : dark ? custom-dark-border : custom-light-border;
     private property <color> themed-accent: dark
         ? themed-primary.mix(white, 0.62)

@@ -1,0 +1,739 @@
+// The fork's lanes view (design G2, "wayfinding you can walk"): one lane per
+// account, each card placed by how long it has waited, and a route through
+// what waits, oldest first. Green on black shows where to go next; white marks
+// where you are. Layout comes from MailLanes.layout (src/mail_lanes.rs).
+// With `chrome` on it is the whole desktop mail window (top bar, filters,
+// board, reader frame, legend); off, it only shows its children, the classic
+// list and reader, so their ids and focus paths never move.
+import { AccountProblem, EmailRow, LaneLayout, MailDragApi, MailLanes, SidebarRow } from "../models.slint";
+import { MailRules } from "../rules.slint";
+import { PopupMenu } from "../components/popup-menu.slint";
+import { ActivitySpinner } from "../components/activity-spinner.slint";
+import { TabsUi } from "../components/workspace-navigation.slint";
+import { ReaderWindows } from "../reader-ui.slint";
+import { LocalMailUi } from "../local-mail.slint";
+import { MovePickerUi } from "../dialogs/move-dialog.slint";
+import { SnoozeUi } from "../dialogs/when-dialog.slint";
+
+component WayButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> on: false;
+    in property <bool> outline: false;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 34px;
+    background: root.on ? #ece9e1 : transparent;
+    border-width: root.outline ? 2px : 0px;
+    border-color: #ece9e1;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            font-family: "Courier New";
+            font-weight: 700;
+            font-size: 14px;
+            color: root.on ? #141414 : #ece9e1;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MailLanesPane inherits Rectangle {
+    in property <[EmailRow]> emails: [];
+    in property <int> content-revision: 0;
+    in property <string> search-filter: "All mail";
+    in property <bool> chrome: true;
+    in-out property <string> search-query: "";
+    in property <bool> folders-shown: false;
+    callback select-email(int);
+    callback set-search-filter(string);
+    callback search-changed(string);
+    callback compose();
+    callback toggle-folders();
+    callback open-settings(string);
+    // The sidebar's rows, for a lane per account and its sign-in problems.
+    in property <[SidebarRow]> accounts: [];
+    in property <int> selection-count: 0;
+    in property <bool> trash-view: false;
+    in property <bool> sync-in-progress: false;
+    in property <bool> can-load-more: false;
+    in property <bool> loading-more: false;
+    in property <bool> oldest-first: false;
+    callback message-action-for-email(int, string);
+    callback bulk-message-action(string);
+    callback set-email-checked(int, bool);
+    callback set-all-emails-checked(bool);
+    callback check-mail();
+    callback load-more();
+    callback set-oldest-first(bool);
+    callback sign-in(int);
+
+    private property <int> walk-revision: 0;
+    private property <LaneLayout> lay: MailLanes.layout(root.emails, root.accounts, root.content-revision + root.walk-revision + MailLanes.narrow-revision);
+    private property <bool> checking: root.selection-count > 0;
+    private property <length> label-width: 150px;
+    private property <length> row-height: 88px;
+    private property <float> card-fraction: 0.17;
+    private property <color> ground: #141414;
+    private property <color> green: #6cc24a;
+    private property <color> green-dark: #4d8f35;
+    private property <color> green-line: #3f6b2f;
+    private property <color> white: #ece9e1;
+    private property <color> white-soft: #c9c6be;
+    private property <color> dim: #a9a69e;
+
+    function next-stop() {
+        let next = root.lay.next-id;
+        if root.lay.current-id >= 0 { MailLanes.walk(root.lay.current-id); }
+        root.walk-revision += 1;
+        if next >= 0 { root.select-email(next); }
+    }
+
+    function ago(m: int) -> string {
+        if m < 60 { return @tr("{0}m ago", m); }
+        if m < 2880 { return @tr("{0}h {1}m ago", floor(m / 60), mod(m, 60)); }
+        return @tr("{0}d {1}h ago", floor(m / 1440), floor(mod(m, 1440) / 60));
+    }
+
+    function step(id: int) {
+        if id >= 0 { root.select-email(id); }
+    }
+
+    private property <int> menu-id: -1;
+    private property <bool> menu-starred: false;
+    private property <bool> menu-unread: false;
+    private property <bool> menu-local: false;
+
+    function open-menu(email: EmailRow, x: length, y: length) {
+        root.menu-id = email.id;
+        root.menu-starred = email.starred;
+        root.menu-unread = email.unread;
+        root.menu-local = email.account_id == LocalMailUi.account-id;
+        card-menu.open-at(x, y, false);
+    }
+
+    background: root.chrome ? root.ground : transparent;
+
+    VerticalLayout {
+        padding: root.chrome ? 14px : 0px;
+        spacing: root.chrome ? 10px : 0px;
+
+        if root.chrome : HorizontalLayout {
+            spacing: 8px;
+            WayButton {
+                text: @tr("Unread");
+                on: root.search-filter == "Unread";
+                clicked => { root.set-search-filter("Unread"); }
+            }
+            WayButton {
+                text: @tr("Starred");
+                on: root.search-filter == "Starred";
+                clicked => { root.set-search-filter("Starred"); }
+            }
+            WayButton {
+                text: @tr("Attachments");
+                on: root.search-filter == "Has attachments";
+                clicked => { root.set-search-filter("Has attachments"); }
+            }
+            WayButton {
+                text: @tr("All mail");
+                on: root.search-filter == "All mail";
+                clicked => { root.set-search-filter("All mail"); }
+            }
+            Rectangle {
+                width: 260px;
+                height: 34px;
+                background: #181818;
+                border-width: 1px;
+                border-color: #2a2a2a;
+                search := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    vertical-alignment: center;
+                    text <=> root.search-query;
+                    font-family: "Courier New";
+                    font-size: 13.5px;
+                    color: root.white;
+                    accessible-role: text-input;
+                    accessible-label: @tr("Search all accounts");
+                    edited => { root.search-changed(self.text); }
+                }
+                Text {
+                    x: 10px;
+                    visible: search.text == "";
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: @tr("Search all accounts");
+                    font-family: "Courier New";
+                    font-size: 13.5px;
+                    color: root.dim;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.sync-in-progress : ActivitySpinner {
+                width: 16px;
+                height: 16px;
+                y: 9px;
+                color: root.green;
+            }
+            WayButton {
+                text: root.sync-in-progress ? @tr("Checking…") : @tr("Check mail");
+                outline: true;
+                clicked => { root.check-mail(); }
+            }
+            WayButton {
+                text: @tr("Folders");
+                on: root.folders-shown;
+                outline: !root.folders-shown;
+                clicked => { root.toggle-folders(); }
+            }
+            WayButton {
+                text: @tr("Settings");
+                outline: true;
+                clicked => { root.open-settings("Accounts"); }
+            }
+            Rectangle {
+                height: 34px;
+                background: root.green;
+                accessible-role: button;
+                accessible-label: @tr("New mail");
+                accessible-action-default => { root.compose(); }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Text { text: "+ " + @tr("New mail"); font-family: "Courier New"; font-weight: 700; font-size: 14px; color: #0f160c; vertical-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.compose(); } }
+            }
+        }
+
+        if root.chrome : VerticalLayout {
+            spacing: 4px;
+            alignment: start;
+            headline := Text {
+                text: root.search-filter == "Unread"
+                    ? @tr("{0} things wait across {1} accounts", root.lay.waiting, root.lay.lanes.length)
+                    : @tr("{0} mails across {1} accounts", root.lay.cards.length, root.lay.lanes.length);
+                font-family: "Courier New";
+                font-weight: 700;
+                font-size: 30px;
+                color: root.white;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 2px;
+                    width: headline.preferred-width;
+                    background: root.white;
+                }
+            }
+        }
+
+        // Filters are the engine's mail rules; a chip opens its rule.
+        if root.chrome : HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text { text: @tr("Filters"); font-family: "Courier New"; font-size: 12px; color: root.white-soft; vertical-alignment: center; }
+            for rule in MailRules.rows: chip := Rectangle {
+                private property <bool> active: MailLanes.narrow-rule == rule.id;
+                visible: rule.enabled;
+                width: rule.enabled ? self.preferred-width : 0px;
+                height: 28px;
+                background: self.active ? root.white : #181818;
+                border-width: 1px;
+                border-color: self.active ? root.white : #2a2a2a;
+                accessible-role: button;
+                accessible-label: rule.name;
+                accessible-description: @tr("Shows only the Inbox mail this filter matches. Right-click to edit it.");
+                accessible-action-default => { MailLanes.narrow(self.active ? -1 : rule.id); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text { text: rule.name; font-family: "Courier New"; font-size: 12px; color: chip.active ? root.ground : root.white; vertical-alignment: center; }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { MailLanes.narrow(chip.active ? -1 : rule.id); }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            root.open-settings("Rules");
+                            MailRules.edit(rule.id);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 28px;
+                border-width: 1px;
+                border-color: #3a3a3a;
+                accessible-role: button;
+                accessible-label: @tr("Manage filters");
+                accessible-action-default => { root.open-settings("Rules"); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text { text: @tr("Manage filters"); font-family: "Courier New"; font-size: 12px; color: root.white-soft; vertical-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.open-settings("Rules"); } }
+            }
+            if MailLanes.narrow-rule >= 0 : Text {
+                text: MailLanes.narrow-unknown > 0
+                    ? @tr("Inbox mail this filter matches; {0} not checked yet (body not downloaded)", MailLanes.narrow-unknown)
+                    : @tr("Inbox mail this filter matches");
+                font-family: "Courier New";
+                font-size: 12px;
+                color: root.green;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            WayButton {
+                height: 28px;
+                text: root.oldest-first ? @tr("Oldest first") : @tr("Newest first");
+                outline: true;
+                clicked => { root.set-oldest-first(!root.oldest-first); }
+            }
+        }
+
+        // Checked mail: the same actions as the classic list's toolbar.
+        if root.chrome && root.checking : HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text {
+                text: @tr("{0} checked", root.selection-count);
+                font-family: "Courier New";
+                font-weight: 700;
+                font-size: 14px;
+                color: root.white;
+                vertical-alignment: center;
+            }
+            WayButton { text: @tr("Archive"); outline: true; clicked => { root.bulk-message-action("archive"); } }
+            WayButton { text: @tr("Read"); outline: true; clicked => { root.bulk-message-action("mark_read"); } }
+            WayButton { text: @tr("Unread"); outline: true; clicked => { root.bulk-message-action("mark_unread"); } }
+            WayButton { text: @tr("Star"); outline: true; clicked => { root.bulk-message-action("star"); } }
+            WayButton { text: @tr("Unstar"); outline: true; clicked => { root.bulk-message-action("unstar"); } }
+            WayButton {
+                text: @tr("Move…");
+                outline: true;
+                clicked => { MovePickerUi.return-to = "list"; MovePickerUi.request("move", "checked", -1); }
+            }
+            WayButton {
+                text: @tr("Copy…");
+                outline: true;
+                clicked => { MovePickerUi.return-to = "list"; MovePickerUi.request("copy", "checked", -1); }
+            }
+            WayButton {
+                text: SnoozeUi.view ? @tr("Unsnooze") : @tr("Snooze…");
+                outline: true;
+                clicked => {
+                    if SnoozeUi.view { SnoozeUi.unsnooze("checked", -1); } else { SnoozeUi.request("checked", -1); }
+                }
+            }
+            WayButton { text: @tr("Spam"); outline: true; clicked => { root.bulk-message-action("spam"); } }
+            WayButton {
+                text: root.trash-view ? @tr("Delete permanently") : @tr("Trash");
+                outline: true;
+                clicked => { root.bulk-message-action(root.trash-view ? "delete_permanently" : "trash"); }
+            }
+            WayButton { text: @tr("Check all"); clicked => { root.set-all-emails-checked(true); } }
+            WayButton { text: @tr("Clear"); clicked => { root.set-all-emails-checked(false); } }
+        }
+
+        // The board: account labels on the left, the time track on the right.
+        if root.chrome : Rectangle {
+            height: clamp(root.lay.height * 1px + 32px, 160px, root.height * 0.46);
+            border-width: 1px;
+            border-color: board-keys.has-focus ? root.white-soft : #2a2a2a;
+            clip: true;
+
+            board-keys := FocusScope {
+                accessible-role: list;
+                accessible-label: @tr("Mail board");
+                key-pressed(event) => {
+                    if event.text == Key.RightArrow || event.text == Key.DownArrow {
+                        root.step(root.lay.step-next);
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow || event.text == Key.UpArrow {
+                        root.step(root.lay.step-previous);
+                        return accept;
+                    }
+                    if event.text == Key.Space && root.lay.current-id >= 0 {
+                        root.next-stop();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            ticks := Rectangle {
+                y: 0px;
+                height: 30px;
+                Text { x: 12px; y: 8px; text: @tr("Account"); font-family: "Courier New"; font-size: 13px; color: root.white-soft; }
+                for tick in [{ label: @tr("now"), at: 0.0 }, { label: @tr("1 day"), at: 0.4786 }, { label: @tr("3 days"), at: 0.6436 }, { label: @tr("1 week"), at: 0.7759 }]: Text {
+                    x: root.label-width + tick.at * (parent.width - root.label-width);
+                    y: 8px;
+                    text: tick.label;
+                    font-family: "Courier New";
+                    font-size: 13px;
+                    color: root.green;
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #2a2a2a; }
+            }
+
+            flick := Flickable {
+                y: ticks.height;
+                height: parent.height - ticks.height;
+                content-height: max(root.lay.height * 1px + (root.can-load-more ? 64px : 30px), self.height);
+                private property <length> track-width: self.width - root.label-width;
+
+                Rectangle {
+                    x: root.label-width - 1px;
+                    width: 1px;
+                    height: parent.content-height;
+                    background: root.green-line;
+                }
+
+                for lane in root.lay.lanes: Rectangle {
+                    y: lane.top * 1px;
+                    height: lane.height * 1px;
+                    Rectangle { y: -1px; height: 1px; background: #2a2a2a; }
+                    VerticalLayout {
+                        x: 14px;
+                        y: 12px;
+                        width: root.label-width - 20px;
+                        alignment: start;
+                        spacing: 2px;
+                        Text { text: @tr("ZONE {0}", lane.letter); font-family: "Courier New"; font-size: 12px; letter-spacing: 1.4px; color: root.green; }
+                        Text { text: lane.name; font-family: "Courier New"; font-weight: 700; font-size: 15px; color: root.white; overflow: elide; }
+                        Text { text: lane.unread == 0 ? @tr("nothing unread") : @tr("{0} unread", lane.unread); font-family: "Courier New"; font-size: 13px; color: root.green; }
+                        if lane.problem == AccountProblem.sign-in : Rectangle {
+                            height: 22px;
+                            background: root.white;
+                            accessible-role: button;
+                            accessible-label: @tr("Sign in again");
+                            accessible-description: lane.reason;
+                            accessible-action-default => { root.sign-in(lane.account-id); }
+                            Text { text: @tr("Sign in again"); font-family: "Courier New"; font-weight: 700; font-size: 12px; color: root.ground; }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.sign-in(lane.account-id); } }
+                        }
+                        if lane.problem == AccountProblem.failed : Text {
+                            text: @tr("Check failed, trying again");
+                            font-family: "Courier New";
+                            font-size: 12px;
+                            color: root.white;
+                            wrap: word-wrap;
+                        }
+                        if lane.problem == AccountProblem.waiting : Text {
+                            text: @tr("Server asked to wait");
+                            font-family: "Courier New";
+                            font-size: 12px;
+                            color: root.white;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // The route: dashed green ahead, solid white for the way already walked.
+                if root.lay.ahead != "": Path {
+                    x: root.label-width;
+                    width: flick.track-width;
+                    height: root.lay.height * 1px;
+                    viewbox-width: 1000;
+                    viewbox-height: root.lay.height;
+                    commands: root.lay.ahead;
+                    stroke: root.green;
+                    stroke-width: 2px;
+                }
+                if root.lay.behind != "": Path {
+                    x: root.label-width;
+                    width: flick.track-width;
+                    height: root.lay.height * 1px;
+                    viewbox-width: 1000;
+                    viewbox-height: root.lay.height;
+                    commands: root.lay.behind;
+                    stroke: root.white;
+                    stroke-width: 3.5px;
+                }
+
+                if root.can-load-more : Rectangle {
+                    x: root.label-width + 12px;
+                    y: root.lay.height * 1px + 16px;
+                    width: earlier.preferred-width;
+                    height: 34px;
+                    earlier := WayButton {
+                        text: root.loading-more ? @tr("Loading…") : @tr("Show earlier mail");
+                        outline: true;
+                        clicked => { if !root.loading-more { root.load-more(); } }
+                    }
+                }
+
+                for card in root.lay.cards: card-box := Rectangle {
+                    private property <bool> go: card.email.unread;
+                    private property <bool> here: card.email.selected;
+                    private property <bool> owe: card.email.reply-due || card.draft;
+                    private property <bool> ticked: card.email.checked;
+                    private property <bool> modified-press: false;
+                    x: root.label-width + card.x * flick.track-width;
+                    y: card.top * 1px;
+                    width: root.card-fraction * flick.track-width;
+                    height: 72px;
+
+                    // Layered slab behind unread cards; a raised outline behind read ones.
+                    if go: Rectangle { x: 8px; y: 8px; width: parent.width; height: parent.height; background: root.green-dark; }
+                    if go: Rectangle { x: 4px; y: 4px; width: parent.width; height: parent.height; background: root.green; border-width: 1px; border-color: root.ground; }
+                    if !go: Rectangle { x: 5px; y: 5px; width: parent.width; height: parent.height; border-width: 1px; border-color: here || owe ? #8a877f : root.green-line; }
+
+                    Rectangle {
+                        background: go ? root.green : #151515;
+                        border-width: here || ticked ? 2px : 1px;
+                        border-color: here ? root.white : ticked ? #e8d44d : go ? root.green : owe ? root.white : root.green-line;
+                        VerticalLayout {
+                            padding: 8px;
+                            padding-left: root.checking || card-hit.has-hover ? 26px : 10px;
+                            padding-right: 10px + (card.email.starred ? 16px : 0px) + (card.email.has_attachments ? 16px : 0px);
+                            spacing: 1px;
+                            Text {
+                                text: card.email.sender;
+                                font-family: "Courier New";
+                                font-weight: 700;
+                                font-size: 14.5px;
+                                overflow: elide;
+                                color: go ? #0f160c : here || owe ? root.white : root.dim;
+                            }
+                            Text {
+                                text: card.email.subject;
+                                font-family: "Courier New";
+                                font-size: 13.5px;
+                                overflow: elide;
+                                color: go ? #16220f : here || owe ? root.white-soft : root.dim;
+                            }
+                            Text {
+                                text: root.ago(card.minutes) + " · " + card.email.time + (card.email.label_summary != "" ? " · " + card.email.label_summary : "");
+                                font-family: "Courier New";
+                                font-weight: 700;
+                                font-size: 12.5px;
+                                overflow: elide;
+                                color: go ? #0f160c : here || owe ? root.white : root.dim;
+                            }
+                        }
+                    }
+
+                    // Star and attachment signs, top right.
+                    HorizontalLayout {
+                        x: parent.width - self.preferred-width - 6px;
+                        y: 7px;
+                        height: 14px;
+                        spacing: 2px;
+                        if card.email.starred : Image {
+                            width: 14px;
+                            height: 14px;
+                            source: @image-url("../icons/lucide/outline/star.svg");
+                            colorize: go ? #0f160c : #e8d44d;
+                            accessible-role: image;
+                            accessible-label: @tr("Starred");
+                        }
+                        if card.email.has_attachments : Image {
+                            width: 14px;
+                            height: 14px;
+                            source: @image-url("../icons/lucide/outline/paperclip.svg");
+                            colorize: go ? #0f160c : root.white-soft;
+                            accessible-role: image;
+                            accessible-label: @tr("Has attachments");
+                        }
+                    }
+
+                    // The check box shows while anything is checked, or on hover.
+                    if root.checking || card-hit.has-hover : Rectangle {
+                        x: 7px;
+                        y: 8px;
+                        width: 14px;
+                        height: 14px;
+                        background: ticked ? #e8d44d : transparent;
+                        border-width: 2px;
+                        border-color: ticked ? #e8d44d : go ? #0f160c : root.white-soft;
+                        accessible-role: checkbox;
+                        accessible-checked: ticked;
+                        accessible-label: @tr("Check this mail");
+                        accessible-action-default => { root.set-email-checked(card.email.id, !ticked); }
+                    }
+
+                    if card.stop > 0: Text {
+                        x: -6px;
+                        y: -21px;
+                        text: card.stop;
+                        font-family: "Helvetica";
+                        font-weight: 700;
+                        font-size: 19px;
+                        color: card.visited && !here ? #8a877f : root.white;
+                        Rectangle {
+                            visible: card.visited && !here;
+                            y: parent.height / 2;
+                            height: 2px;
+                            background: #8a877f;
+                        }
+                    }
+                    if here: Text {
+                        x: parent.width - self.preferred-width;
+                        y: -19px;
+                        text: @tr("you are here");
+                        font-family: "Courier New";
+                        font-weight: 700;
+                        font-size: 12.5px;
+                        color: root.white;
+                    }
+
+                    if card.draft: Rectangle {
+                        x: parent.width - self.width - 6px;
+                        y: parent.height - 9px;
+                        width: draft-tag.preferred-width + 12px;
+                        height: 18px;
+                        background: root.white;
+                        draft-tag := Text {
+                            text: @tr("Draft not sent");
+                            font-family: "Courier New";
+                            font-weight: 700;
+                            font-size: 11.5px;
+                            color: root.ground;
+                        }
+                    }
+
+                    accessible-role: button;
+                    accessible-label: (card.draft ? @tr("Draft not sent") + ", " : "") + (go ? @tr("Unread") + ", " : "") + (card.email.starred ? @tr("Starred") + ", " : "") + card.email.sender + ", " + card.email.subject + ", " + root.ago(card.minutes);
+                    accessible-action-default => { root.select-email(card.email.id); }
+                    // Drag a card onto a folder in the Folders drawer to move it there.
+                    DragArea {
+                        data: MailDragApi.make-transfer(card.email.id, card.email.account_id);
+                        allow-copy: true;
+                        allow-move: true;
+                        card-hit := TouchArea {
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if event.kind != PointerEventKind.down { return; }
+                                if event.button == PointerEventButton.right {
+                                    root.open-menu(card.email, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                } else if event.button == PointerEventButton.left && (event.modifiers.control || event.modifiers.meta || event.modifiers.shift
+                                    || (self.mouse-x < 28px && self.mouse-y < 28px)) {
+                                    // Ctrl, Cmd or Shift click, or a click on the check box, checks the card.
+                                    card-box.modified-press = true;
+                                    root.set-email-checked(card.email.id, !card-box.ticked);
+                                } else if event.button == PointerEventButton.middle {
+                                    TabsUi.open-conversation(card.email.id, event.modifiers.shift);
+                                }
+                            }
+                            clicked => {
+                                if card-box.modified-press {
+                                    card-box.modified-press = false;
+                                } else {
+                                    board-keys.focus();
+                                    root.select-email(card.email.id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The reader frame: where you are, with the next stop on top.
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: root.chrome ? 2px : 0px;
+            border-color: root.white;
+            VerticalLayout {
+                padding: root.chrome ? 2px : 0px;
+                spacing: 0px;
+                if root.chrome : HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 18px;
+                    spacing: 12px;
+                    Text {
+                        text: root.lay.current-stop > 0
+                            ? @tr("Stop {0} of {1} · {2} cleared", root.lay.current-stop, root.lay.stops, root.lay.cleared)
+                            : @tr("{0} of {1} stops cleared", root.lay.cleared, root.lay.stops);
+                        font-family: "Courier New";
+                        font-weight: 700;
+                        font-size: 13px;
+                        color: root.green;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    WayButton {
+                        text: root.lay.next-stop > 0 ? @tr("Next stop {0}: {1} →", root.lay.next-stop, root.lay.next-sender) : @tr("Route done ✓");
+                        outline: true;
+                        clicked => { root.next-stop(); }
+                    }
+                }
+                @children
+            }
+        }
+
+        if root.chrome : HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Rectangle { width: 10px; height: 10px; y: 4px; background: root.green; }
+            Text { text: @tr("unread"); font-family: "Courier New"; font-size: 12.5px; color: root.white-soft; }
+            Rectangle { width: 6px; }
+            Rectangle { width: 10px; height: 10px; y: 4px; border-width: 1px; border-color: root.white; }
+            Text { text: @tr("read, you owe a reply"); font-family: "Courier New"; font-size: 12.5px; color: root.white-soft; }
+            Rectangle { width: 6px; }
+            Rectangle { background: root.white; width: draft-legend.preferred-width + 12px; height: 18px; draft-legend := Text { text: @tr("Draft not sent"); font-family: "Courier New"; font-weight: 700; font-size: 11.5px; color: root.ground; } }
+            Text { text: @tr("stays in Unread"); font-family: "Courier New"; font-size: 12.5px; color: root.white-soft; }
+            Rectangle { width: 6px; }
+            Text { text: @tr("white line: the route, oldest first"); font-family: "Courier New"; font-size: 12.5px; color: root.white-soft; }
+            Rectangle { width: 6px; }
+            Text { text: @tr("Ctrl/Cmd-click checks · right-click for more · arrows move"); font-family: "Courier New"; font-size: 12.5px; color: root.dim; }
+        }
+    }
+
+    // The classic list's row menu, for a card.
+    card-menu := PopupMenu {
+        entries: [
+            { id: "open-tab", title: @tr("Open in new tab"), hidden: !TabsUi.enabled },
+            { id: "open-window", title: @tr("Open in new window"), hidden: !ReaderWindows.available },
+            { id: root.menu-starred ? "unstar" : "star", title: root.menu-starred ? @tr("Remove star") : @tr("Star message"), group: 1 },
+            {
+                id: root.menu-unread ? "mark_read" : "mark_unread",
+                title: root.menu-unread ? @tr("Mark as read") : @tr("Mark as unread"),
+                group: 1,
+            },
+            { id: "check", title: @tr("Check"), group: 1 },
+            { id: "archive", title: @tr("Archive"), group: 1, hidden: root.menu-local },
+            { id: SnoozeUi.view ? "unsnooze" : "snooze", title: SnoozeUi.view ? @tr("Unsnooze") : @tr("Snooze…"), group: 1 },
+            { id: "move", title: @tr("Move to…"), group: 1 },
+            { id: "copy", title: @tr("Copy to…"), group: 1 },
+            { id: "spam", title: @tr("Move to spam"), group: 1, hidden: root.menu-local },
+            {
+                id: root.trash-view ? "delete_permanently" : "trash",
+                title: root.trash-view ? @tr("Delete permanently…") : @tr("Move to trash"),
+                group: 1,
+                destructive: true,
+            },
+        ];
+        activated(id, index) => {
+            if id == "open-tab" {
+                TabsUi.open-conversation(root.menu-id, true);
+            } else if id == "open-window" {
+                ReaderWindows.open(root.menu-id);
+            } else if id == "check" {
+                root.set-email-checked(root.menu-id, true);
+            } else if id == "snooze" {
+                SnoozeUi.request("row", root.menu-id);
+            } else if id == "unsnooze" {
+                SnoozeUi.unsnooze("row", root.menu-id);
+            } else if id == "move" || id == "copy" {
+                MovePickerUi.return-to = "list";
+                MovePickerUi.request(id, "row", root.menu-id);
+            } else {
+                root.message-action-for-email(root.menu-id, id);
+            }
+        }
+    }
+}

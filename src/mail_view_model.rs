@@ -1083,7 +1083,7 @@ pub(super) fn filtered_messages<'a>(
         .filter(|email| {
             Some(email.id) == open
                 || match search_filter {
-                    "Unread" => email.unread,
+                    "Unread" => email.unread || crate::mail_lanes::draft_waiting(email.thread_id),
                     "Starred" => email.starred,
                     "Has attachments" => email.has_attachments,
                     _ => true,
@@ -1185,6 +1185,7 @@ pub(super) fn make_rows<M: std::borrow::Borrow<MailMessage>>(
             let favicons = favicon_icons.get(&email.domain);
             let favicon = favicons.map(|icons| slint_image(&icons.regular));
             let favicon_small = favicons.map(|icons| slint_image(&icons.small));
+            crate::mail_lanes::remember(email.id, email.date_ms, email.thread_id);
             let profile = account_presentation.profile(email.account_id);
             EmailRow {
                 id: email.id,

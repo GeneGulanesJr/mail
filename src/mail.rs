@@ -1063,7 +1063,38 @@ impl CoreMailSource {
         })
     }
 
+    /// The page, after noting which conversations hold an unsent draft: the
+    /// fork's one mail rule keeps such mail in Unread (`crate::mail_lanes`).
     async fn load_page_with_context(
+        &self,
+        context: PageLoadContext<'_>,
+    ) -> Result<MailPage, String> {
+        let page = self.load_page_rows(context).await?;
+        // shortcut: the newest 500 drafts across accounts; older ones do not count.
+        let drafts = self
+            .core
+            .list_messages(
+                View::Drafts,
+                None,
+                None,
+                None,
+                None,
+                flectar_mail_core::MessagePageRequest {
+                    cursor: None,
+                    limit: 500,
+                    order: ListOrder::NewestFirst,
+                },
+            )
+            .await;
+        if let Ok(drafts) = drafts {
+            crate::mail_lanes::set_draft_threads(
+                drafts.messages.iter().filter(|draft| draft.is_draft).map(|draft| draft.thread_id),
+            );
+        }
+        Ok(page)
+    }
+
+    async fn load_page_rows(
         &self,
         context: PageLoadContext<'_>,
     ) -> Result<MailPage, String> {
@@ -2205,7 +2236,7 @@ impl CoreMailSource {
 
     pub async fn set_theme_preset(&self, preset: &str) -> Result<(), String> {
         let preset = match preset {
-            "teal" | "green" | "purple" | "custom" => preset,
+            "teal" | "green" | "purple" | "board" | "custom" => preset,
             _ => "default",
         }
         .to_owned();

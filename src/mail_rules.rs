@@ -108,6 +108,21 @@ pub(super) fn install(
     attach(&ReaderRef::main(app));
 }
 
+/// A lanes filter chip: the Inbox mail the rule `id` matches now, for the board.
+pub(crate) fn lane_matches(id: i64) {
+    with_controller(|controller| {
+        let rule = controller.rules.borrow().iter().find(|rule| rule.id == id).cloned();
+        let (Some(rule), Some(core)) = (rule, controller.core()) else {
+            return;
+        };
+        controller.spawn(async move { core.mail_rule_matches(rule).await }, move |app, result| {
+            if let Ok(found) = result {
+                crate::mail_lanes::set_narrow(&app, id, found);
+            }
+        });
+    });
+}
+
 /// "Create rule…" in a reader's menu, for mail like the message it shows.
 pub(super) fn attach(reader: &ReaderRef) {
     let key = reader.key();

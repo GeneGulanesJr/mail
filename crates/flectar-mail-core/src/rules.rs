@@ -838,6 +838,8 @@ const RUN_LIMIT: i64 = 10_000;
 pub struct InboxMatches {
     /// The messages it matches, newest first.
     pub message_ids: Vec<i64>,
+    /// Their conversations, for views that show conversations, not messages.
+    pub thread_ids: Vec<i64>,
     /// Messages it can't tell about: rules on the body or attachments need
     /// their body, and rules on any header the original message.
     pub unknown: usize,
@@ -856,7 +858,7 @@ pub(crate) fn inbox_matches(conn: &Connection, rule: &MailRule) -> Result<InboxM
     };
     let (needs_body, needs_headers) = (uses(RuleField::Body), uses(RuleField::Header));
     let mut stmt = conn.prepare(
-        "SELECT m.id, m.account_id, m.body_state, m.raw_path, a.mail_protocol
+        "SELECT m.id, m.account_id, m.body_state, m.raw_path, a.mail_protocol, m.thread_id
          FROM messages m JOIN accounts a ON a.id = m.account_id
          WHERE (?1 IS NULL OR m.account_id = ?1) AND a.mail_protocol <> 'local'
            AND m.is_draft = 0 AND m.is_outgoing = 0 AND m.thread_id IS NOT NULL
@@ -875,11 +877,12 @@ pub(crate) fn inbox_matches(conn: &Connection, rule: &MailRule) -> Result<InboxM
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, MailProtocol>(4)?,
+                row.get::<_, i64>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut found = InboxMatches::default();
-    for (message_id, account_id, body_state, raw_path, protocol) in candidates {
+    for (message_id, account_id, body_state, raw_path, protocol, thread_id) in candidates {
         let Some((_, mut facts, attachments)) = inbox_facts(conn, account_id, message_id)? else {
             continue;
         };
@@ -905,7 +908,10 @@ pub(crate) fn inbox_matches(conn: &Connection, rule: &MailRule) -> Result<InboxM
             facts.headers = header_block(&path).map(|block| crate::mime::header_fields(&block));
         }
         match compiled.matches(&facts) {
-            Some(true) => found.message_ids.push(message_id),
+            Some(true) => {
+                found.message_ids.push(message_id);
+                found.thread_ids.push(thread_id);
+            }
             Some(false) => {}
             None => found.unknown += 1,
         }

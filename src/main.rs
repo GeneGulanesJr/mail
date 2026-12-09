@@ -61,6 +61,7 @@ mod mail;
 #[cfg(test)]
 mod mail_drop_tests;
 mod mail_groups;
+mod mail_lanes;
 mod mail_navigation;
 mod mail_render_projection;
 mod mail_rules;
@@ -2110,6 +2111,10 @@ pub fn run(platform: PlatformContext) -> Result<(), Box<dyn std::error::Error>> 
     let app = renderer_preferences::initialize_step(use_wgpu, AppWindow::new)?;
     app.global::<MailListNavigation>()
         .on_target(mail_navigation::target);
+    app.global::<MailLanes>().on_layout(mail_lanes::layout);
+    app.global::<MailLanes>().on_walk(mail_lanes::walk);
+    let lanes_app = app.as_weak();
+    app.global::<MailLanes>().on_narrow(move |rule_id| mail_lanes::narrow(&lanes_app, rule_id));
     app.global::<KeyboardKeys>().on_chord(keyboard_keys::chord);
     if let Some(width) = startup_presentation.workspace_list_pane_width {
         app.set_workspace_list_pane_width(width as f32);

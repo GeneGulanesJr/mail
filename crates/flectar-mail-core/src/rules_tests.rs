@@ -646,6 +646,7 @@ fn a_rule_counts_and_runs_on_the_inbox_mail_it_matches_now() {
         inbox_matches(&conn, &on_body).unwrap(),
         InboxMatches {
             message_ids: Vec::new(),
+            thread_ids: Vec::new(),
             unknown: 2
         }
     );

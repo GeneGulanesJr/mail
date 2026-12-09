@@ -4,6 +4,7 @@ import { LayoutMetrics, MotionSettings } from "../design-system.slint";
 import { MailSidebar } from "../components/sidebar.slint";
 import { WorkspacePaneResizeHandle } from "../components/workspace-layout.slint";
 import { MailListPane } from "mail-list-pane.slint";
+import { MailLanesPane } from "mail-lanes-pane.slint";
 import { BoundReadingPane, ReaderUi } from "../reader-ui.slint";
 import { TabsUi } from "../components/workspace-navigation.slint";
 import { Shortcuts } from "../shortcuts.slint";
@@ -78,6 +79,10 @@ export component MailView inherits FocusScope {
     out property <bool> list-focus-visible: root.single-pane
         ? compact-list-pane.keyboard-focus-visible : desktop-list-pane.keyboard-focus-visible;
     private property <bool> single-pane: root.compact || root.layout-mode == "minimal";
+    // Fork redesign: the desktop default layout is the lanes view.
+    private property <bool> lanes-mode: !root.single-pane && root.layout-mode == "default";
+    // In the lanes window the old sidebar is the Folders drawer.
+    private property <bool> lanes-folders: false;
     // The reader's dialogs cover its pane. The window dims around that pane
     // while one is open.
     out property <DialogArea> dialog-area: root.single-pane ? {
@@ -327,7 +332,7 @@ export component MailView inherits FocusScope {
             padding-left: 0px;
             spacing: 0px;
 
-            if root.active_view == "mail" && !root.single-pane : MailSidebar {
+            if root.active_view == "mail" && !root.single-pane && (!root.lanes-mode || root.lanes-folders) : MailSidebar {
                 request-mark-all-read(scope, name) => { root.request_mark_all_read(scope, name); }
                 show-profiles: root.profiles-in-sidebar;
                 profiles: root.mail_profiles;
@@ -383,9 +388,44 @@ export component MailView inherits FocusScope {
                 account-settings(account-id) => { root.show-account-settings(account-id); }
             }
 
+            // The fork's lanes window (G3) wraps the reading pane; the classic
+            // list stays in the tree, collapsed, so its focus and keyboard paths hold.
+            MailLanesPane {
+                horizontal-stretch: 1;
+                chrome: root.lanes-mode;
+                emails: root.emails;
+                content-revision: root.list_content_revision;
+                search-filter: root.search_filter;
+                search-query <=> root.search_query;
+                folders-shown: root.lanes-folders;
+                select-email(id) => { root.select_email(id); }
+                set-search-filter(filter) => { root.set_search_filter(filter); }
+                search-changed(query) => { root.search_changed(query); }
+                compose => { root.open_compose(); }
+                toggle-folders => { root.lanes-folders = !root.lanes-folders; }
+                open-settings(page) => { root.open-settings(page); }
+                accounts: root.sidebar_rows;
+                selection-count: root.selection-count;
+                trash-view: root.trash_view;
+                sync-in-progress: root.sync_in_progress;
+                can-load-more: root.can_load_more;
+                loading-more: root.loading_more;
+                oldest-first: root.mail_oldest_first;
+                message-action-for-email(id, action) => { root.message_action_for_email(id, action); }
+                bulk-message-action(action) => { root.bulk_message_action(action); }
+                set-email-checked(id, checked) => { root.set_email_checked(id, checked); }
+                set-all-emails-checked(checked) => { root.set_all_emails_checked(checked); }
+                check-mail => { root.check_mail_in_view(); }
+                load-more => { root.load_more(); }
+                set-oldest-first(oldest) => { root.set_mail_oldest_first(oldest); }
+                sign-in(account-id) => { root.sign-in-again(account-id); }
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 0px;
             desktop-list-pane := MailListPane {
                 restores-scroll: !root.single-pane;
-                width: root.effective-list-pane-width;
+                width: root.lanes-mode ? 0px : root.effective-list-pane-width;
+                visible: !root.lanes-mode;
                 show-avatars: root.show-avatars;
                 loading: root.loading;
                 emails: root.emails;
@@ -445,7 +485,7 @@ export component MailView inherits FocusScope {
                 set_all_emails_checked(checked) => { root.set_all_emails_checked(checked); }
             }
 
-            WorkspacePaneResizeHandle {
+            if !root.lanes-mode : WorkspacePaneResizeHandle {
                 leading-width: root.effective-list-pane-width;
                 maximum-leading-width: root.list-pane-maximum-width;
                 divider-color: root.border;
@@ -501,6 +541,8 @@ export component MailView inherits FocusScope {
                 open_email_link(url) => { root.open_email_link(url); }
                 report_rendering_issue => { root.report_rendering_issue(); }
                 load-remote-images-for-message => { root.load-remote-images-for-message(); }
+            }
+                }
             }
         }
 

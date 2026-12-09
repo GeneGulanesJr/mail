@@ -774,3 +774,73 @@ export global MailAttachments {
     in-out property <int> revision: 0;
     callback command(string, string);
 }
+
+// Lanes layout (fork redesign): one lane per account, cards placed on a
+// log time track by how long they have waited, and a route through what waits.
+export struct LaneCard {
+    email: EmailRow,
+    // Left edge as a fraction of the time track (0 = now).
+    x: float,
+    // Top within the lanes area, in logical pixels.
+    top: float,
+    // Stop number on the route, 0 when the card is not a stop.
+    stop: int,
+    visited: bool,
+    // Its conversation holds an unsent draft, so it stays in Unread.
+    draft: bool,
+    // How long it has waited, in minutes; the pane words it.
+    minutes: int,
+}
+
+export struct LaneAccount {
+    account-id: int,
+    name: string,
+    // A, B, C… in sidebar order; the pane shows it as a zone.
+    letter: string,
+    unread: int,
+    // A sign-in or check problem the sidebar marks, so the lane can say so.
+    problem: AccountProblem,
+    reason: string,
+    top: float,
+    height: float,
+}
+
+export struct LaneLayout {
+    cards: [LaneCard],
+    lanes: [LaneAccount],
+    height: float,
+    // Route as path commands in a 1000-wide viewbox of `height` units:
+    // the way already walked, and the way ahead (dashed).
+    behind: string,
+    ahead: string,
+    // The open message, when it is on the list; -1 otherwise.
+    current-id: int,
+    next-id: int,
+    // The next stop's number and sender; 0 when the route is done.
+    next-stop: int,
+    next-sender: string,
+    // The open message's stop number (0 when it is not a stop), of `stops`.
+    current-stop: int,
+    stops: int,
+    cleared: int,
+    waiting: int,
+    // Arrow keys: the mail before and after the open one, the route's stops
+    // first, then the rest lane by lane; -1 at either end.
+    step-previous: int,
+    step-next: int,
+}
+
+export global MailLanes {
+    // The list, the sidebar's account rows, and a revision that changes
+    // whenever the route is walked or a filter chip narrows the board.
+    pure callback layout([EmailRow], [SidebarRow], int) -> LaneLayout;
+    // Marks a stop as passed for the rest of the session.
+    callback walk(int);
+    // A filter chip: shows only the mail the rule matches in the Inbox now;
+    // -1 shows everything again. Rust sets narrow-rule once it knows.
+    callback narrow(int);
+    in property <int> narrow-rule: -1;
+    in property <int> narrow-revision: 0;
+    // The rule matches mail whose body or headers are not here yet.
+    in property <int> narrow-unknown: 0;
+}
